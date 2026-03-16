@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leitor RSVP - App Completo</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f4f4f9;
+            margin: 0;
+            padding: 20px;
+        }
+        #leitor-container {
+            width: 100%;
+            max-width: 600px;
+            height: 250px;
+            background-color: white;
+            border: 2px solid #333;
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        #palavra-atual {
+            font-size: 3.5rem;
+            font-weight: bold;
+            color: #222;
+        }
+        .controles {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #007bff;
+            color: white;
+        }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        textarea {
+            width: 100%;
+            max-width: 600px;
+            height: 100px;
+            padding: 10px;
+            margin-bottom: 10px;
+            font-family: inherit;
+        }
+        .wpm-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Leitor de Alta Velocidade</h1>
+
+    <div id="leitor-container">
+        <span id="palavra-atual">Pronto?</span>
+    </div>
+
+    <div class="controles">
+        <div class="wpm-control">
+            <label for="wpm">Palavras Por Minuto | PPM:</label>
+            <input type="number" id="wpm" value="250" min="50" max="1000" step="10">
+        </div>
+        <button id="btn-iniciar">Iniciar</button>
+        <button id="btn-pausar" disabled>Pausar</button>
+        <button id="btn-resetar">Resetar</button>
+    </div>
+
+    <div style="margin-bottom: 15px; width: 100%; max-width: 600px;">
+        <label for="pdf-upload" style="font-weight: bold; display: block; margin-bottom: 5px;">Carregar PDF:</label>
+        <input type="file" id="pdf-upload" accept="application/pdf" style="width: 100%;">
+    </div>
+
+    <textarea id="texto-entrada" placeholder="Cole seu texto aqui para testar...">A ideia surgiu desta forma: criar um app que permitisse a leitura de maneira rápida. Nós alimentamos o app com o texto escolhido e ele faz o trabalho de rodar as palavras na tela, preferencialmente no formato horizontal. O que acha disso?</textarea>
+
+    <script>
+        const displayPalavra = document.getElementById('palavra-atual');
+        const btnIniciar = document.getElementById('btn-iniciar');
+        const btnPausar = document.getElementById('btn-pausar');
+        const btnResetar = document.getElementById('btn-resetar');
+        const inputWpm = document.getElementById('wpm');
+        const textoEntrada = document.getElementById('texto-entrada');
+        const inputPdf = document.getElementById('pdf-upload');
+
+        let palavras = [];
+        let indiceAtual = 0;
+        let lendo = false;
+
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+        function prepararTexto() {
+            const textoBruto = textoEntrada.value;
+            palavras = textoBruto.split(/\s+/).filter(palavra => palavra.trim() !== '');
+        }
+
+       async function iniciarLeitura() {
+            if (palavras.length === 0) {
+                prepararTexto();
+            }
+            if (indiceAtual >= palavras.length) {
+                indiceAtual = 0;
+            }
+            if (palavras.length === 0) return;
+
+            const ppm = parseInt(inputWpm.value) || 250;
+            const tempoBaseMs = 60000 / ppm;
+
+            lendo = true;
+            btnIniciar.disabled = true;
+            btnPausar.disabled = false;
+            textoEntrada.disabled = true;
+
+            while (indiceAtual < palavras.length && lendo) {
+                let palavraAtual = palavras[indiceAtual];
+
+                // A MÁGICA DA PAUSA: Se for um título, para o loop
+                if (palavraAtual === '__PAUSA_TITULO__') {
+                    displayPalavra.textContent = "Novo Título. Pressione Iniciar.";
+                    displayPalavra.style.color = "#007bff"; // Muda a cor para chamar atenção
+                    pausarLeitura();
+                    indiceAtual++; // Pula o marcador para continuar dali no próximo clique
+                    break; // Interrompe o while
+                }
+
+                // Exibe a palavra normal
+                displayPalavra.style.color = "#222";
+                displayPalavra.textContent = palavraAtual;
+                
+                let tempoDeEspera = tempoBaseMs;
+                let ultimoCaractere = palavraAtual.slice(-1);
+
+                if (['.', '!', '?'].includes(ultimoCaractere)) {
+                    tempoDeEspera *= 2.5;
+                } else if ([',', ';', ':'].includes(ultimoCaractere)) {
+                    tempoDeEspera *= 1.5;
+                }
+
+                indiceAtual++;
+                await sleep(tempoDeEspera);
+            }
+
+            if (indiceAtual >= palavras.length && lendo) {
+                displayPalavra.textContent = "Fim!";
+                pausarLeitura();
+            }
+        }
+
+        // Lógica atualizada de comunicação com o Python
+        inputPdf.addEventListener('change', async (event) => {
+            const arquivo = event.target.files[0];
+            if (!arquivo) return;
+
+            displayPalavra.style.color = "#222";
+            displayPalavra.textContent = "Processando...";
+            textoEntrada.value = "Analisando fontes e separando capítulos, aguarde...";
+            textoEntrada.disabled = true;
+
+            const formData = new FormData();
+            formData.append("arquivo", arquivo);
+
+            try {
+                const resposta = await fetch("http://localhost:8000/extrair-pdf/", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (!resposta.ok) throw new Error("Falha na comunicação com a API");
+
+                const dados = await resposta.json();
+                
+                palavras = [];
+                let textoParaCaixa = "";
+
+                // Lê o JSON estruturado que veio do Python
+                dados.blocos.forEach(bloco => {
+                    if (bloco.tipo === 'titulo') {
+                        // Injeta o nosso marcador secreto
+                        palavras.push('__PAUSA_TITULO__');
+                        // Deixa bonito na caixa de texto
+                        textoParaCaixa += "\n\n=== " + bloco.texto.toUpperCase() + " ===\n\n";
+                    } else {
+                        textoParaCaixa += bloco.texto + "\n\n";
+                    }
+                    
+                    const palavrasDoBloco = bloco.texto.split(/\s+/).filter(p => p.trim() !== '');
+                    palavras.push(...palavrasDoBloco);
+                });
+
+                textoEntrada.value = textoParaCaixa.trim();
+                indiceAtual = 0;
+                displayPalavra.textContent = "Pronto!";
+                textoEntrada.disabled = false;
+
+            } catch (erro) {
+                console.error("Erro:", erro);
+                displayPalavra.textContent = "Erro!";
+                textoEntrada.value = "Falha ao extrair o PDF.";
+                textoEntrada.disabled = false;
+            }
+        });
+
+        function pausarLeitura() {
+            lendo = false;
+            btnIniciar.disabled = false;
+            btnPausar.disabled = true;
+            textoEntrada.disabled = false;
+        }
+
+        function resetarLeitura() {
+            pausarLeitura();
+            indiceAtual = 0;
+            displayPalavra.textContent = "Pronto?";
+        }
+
+        textoEntrada.addEventListener('input', () => {
+            prepararTexto();
+            indiceAtual = 0;
+            displayPalavra.textContent = "Pronto?";
+        });
+
+        btnIniciar.addEventListener('click', iniciarLeitura);
+        btnPausar.addEventListener('click', pausarLeitura);
+        btnResetar.addEventListener('click', resetarLeitura);
+
+    </script>
+</body>
+</html>
