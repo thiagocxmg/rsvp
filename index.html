@@ -1,16 +1,25 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme_color" content="#007bff">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Leitor RSVP - App Completo</title>
+    <title>Leitor Rápido - App Completo</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        // Configurando o Worker do PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+
     <style>
         body {
             font-family: sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
-            background-color: #f4f4f9;
+            background-color: #f2f2f2;
             margin: 0;
             padding: 20px;
         }
@@ -18,7 +27,7 @@
             width: 100%;
             max-width: 600px;
             height: 250px;
-            background-color: white;
+            background-color: rgb(239, 238, 238);
             border: 2px solid #333;
             border-radius: 10px;
             display: flex;
@@ -63,10 +72,32 @@
             align-items: center;
             gap: 10px;
         }
+
+        /* Estilos do Modo Escuro */
+        body.dark-mode {
+            background-color: #121212;
+            color: #e0e0e0;
+        }
+        body.dark-mode #leitor-container {
+            background-color: #1e1e1e;
+            border-color: #444;
+            box-shadow: 0 4px 8px rgba(255,255,255,0.05);
+        }
+        body.dark-mode textarea {
+            background-color: #2d2d2d;
+            color: #e0e0e0;
+            border: 1px solid #555;
+        }
+        body.dark-mode #palavra-atual {
+            color: #f0f0f0; 
+        }
     </style>
 </head>
 <body>
-
+    <div style="width: 100%; max-width: 600px; display: flex; justify-content: flex-end; margin-bottom: -10px;">
+        <button id="btn-tema" style="background-color: #333; color: white; padding: 5px 15px; border-radius: 20px; font-size: 0.9rem;">🌙 Escuro</button>
+    </div>
+    
     <h1>Leitor de Alta Velocidade</h1>
 
     <div id="leitor-container">
@@ -80,7 +111,7 @@
         </div>
         <button id="btn-iniciar">Iniciar</button>
         <button id="btn-pausar" disabled>Pausar</button>
-        <button id="btn-resetar">Resetar</button>
+        <button id="btn-resetar">Resetar</button>   
     </div>
 
     <div style="margin-bottom: 15px; width: 100%; max-width: 600px;">
@@ -90,6 +121,10 @@
 
     <textarea id="texto-entrada" placeholder="Cole seu texto aqui para testar...">A ideia surgiu desta forma: criar um app que permitisse a leitura de maneira rápida. Nós alimentamos o app com o texto escolhido e ele faz o trabalho de rodar as palavras na tela, preferencialmente no formato horizontal. O que acha disso?</textarea>
 
+    <div style="width: 100%; max-width: 600px; display: flex; justify-content: flex-end; margin-bottom: 20px;">
+        <button id="btn-limpar" style="background-color: #dc3545; padding: 5px 15px; font-size: 0.9rem;">Limpar Texto</button>
+    </div>
+
     <script>
         const displayPalavra = document.getElementById('palavra-atual');
         const btnIniciar = document.getElementById('btn-iniciar');
@@ -98,6 +133,8 @@
         const inputWpm = document.getElementById('wpm');
         const textoEntrada = document.getElementById('texto-entrada');
         const inputPdf = document.getElementById('pdf-upload');
+        const btnLimpar = document.getElementById('btn-limpar');
+        const btnTema = document.getElementById('btn-tema');
 
         let palavras = [];
         let indiceAtual = 0;
@@ -110,7 +147,7 @@
             palavras = textoBruto.split(/\s+/).filter(palavra => palavra.trim() !== '');
         }
 
-       async function iniciarLeitura() {
+        async function iniciarLeitura() {
             if (palavras.length === 0) {
                 prepararTexto();
             }
@@ -130,17 +167,15 @@
             while (indiceAtual < palavras.length && lendo) {
                 let palavraAtual = palavras[indiceAtual];
 
-                // A MÁGICA DA PAUSA: Se for um título, para o loop
                 if (palavraAtual === '__PAUSA_TITULO__') {
                     displayPalavra.textContent = "Novo Título. Pressione Iniciar.";
-                    displayPalavra.style.color = "#007bff"; // Muda a cor para chamar atenção
+                    displayPalavra.style.color = "#007bff";
                     pausarLeitura();
-                    indiceAtual++; // Pula o marcador para continuar dali no próximo clique
-                    break; // Interrompe o while
+                    indiceAtual++; 
+                    break; 
                 }
 
-                // Exibe a palavra normal
-                displayPalavra.style.color = "#222";
+                displayPalavra.style.color = "";
                 displayPalavra.textContent = palavraAtual;
                 
                 let tempoDeEspera = tempoBaseMs;
@@ -162,65 +197,12 @@
             }
         }
 
-        // Lógica atualizada de comunicação com o Python
-        inputPdf.addEventListener('change', async (event) => {
-            const arquivo = event.target.files[0];
-            if (!arquivo) return;
-
-            displayPalavra.style.color = "#222";
-            displayPalavra.textContent = "Processando...";
-            textoEntrada.value = "Analisando fontes e separando capítulos, aguarde...";
-            textoEntrada.disabled = true;
-
-            const formData = new FormData();
-            formData.append("arquivo", arquivo);
-
-            try {
-                const resposta = await fetch("http://localhost:8000/extrair-pdf/", {
-                    method: "POST",
-                    body: formData
-                });
-
-                if (!resposta.ok) throw new Error("Falha na comunicação com a API");
-
-                const dados = await resposta.json();
-                
-                palavras = [];
-                let textoParaCaixa = "";
-
-                // Lê o JSON estruturado que veio do Python
-                dados.blocos.forEach(bloco => {
-                    if (bloco.tipo === 'titulo') {
-                        // Injeta o nosso marcador secreto
-                        palavras.push('__PAUSA_TITULO__');
-                        // Deixa bonito na caixa de texto
-                        textoParaCaixa += "\n\n=== " + bloco.texto.toUpperCase() + " ===\n\n";
-                    } else {
-                        textoParaCaixa += bloco.texto + "\n\n";
-                    }
-                    
-                    const palavrasDoBloco = bloco.texto.split(/\s+/).filter(p => p.trim() !== '');
-                    palavras.push(...palavrasDoBloco);
-                });
-
-                textoEntrada.value = textoParaCaixa.trim();
-                indiceAtual = 0;
-                displayPalavra.textContent = "Pronto!";
-                textoEntrada.disabled = false;
-
-            } catch (erro) {
-                console.error("Erro:", erro);
-                displayPalavra.textContent = "Erro!";
-                textoEntrada.value = "Falha ao extrair o PDF.";
-                textoEntrada.disabled = false;
-            }
-        });
-
         function pausarLeitura() {
             lendo = false;
             btnIniciar.disabled = false;
             btnPausar.disabled = true;
             textoEntrada.disabled = false;
+            guardarProgresso();
         }
 
         function resetarLeitura() {
@@ -229,16 +211,200 @@
             displayPalavra.textContent = "Pronto?";
         }
 
+        function limparTudo() {
+            pausarLeitura();
+            textoEntrada.value = "";
+            palavras = [];
+            indiceAtual = 0;
+            displayPalavra.textContent = "Pronto?";
+            displayPalavra.style.color = "";
+            localStorage.removeItem('rsvp_texto');
+            localStorage.removeItem('rsvp_indice');
+            inputPdf.value = ""; // Limpa também o input de arquivo
+        }
+
+        function guardarProgresso() {
+            if (palavras.length > 0) {
+                localStorage.setItem('rsvp_texto', textoEntrada.value);
+                localStorage.setItem('rsvp_indice', indiceAtual);
+            }
+        }
+
+        // Extração usando PDF.js diretamente no navegador
+        inputPdf.addEventListener('change', async (event) => {
+            const arquivo = event.target.files[0];
+            if (!arquivo) return;
+
+            displayPalavra.style.color = "";
+            displayPalavra.textContent = "Lendo PDF...";
+            textoEntrada.value = "Processando o documento no seu navegador, aguarde...";
+            textoEntrada.disabled = true;
+
+            try {
+                // Lê o arquivo como ArrayBuffer
+                const arrayBuffer = await arquivo.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                
+                let todosItens = [];
+                let tamanhosFonte = {};
+
+                // Passo 1: Varre todas as páginas para extrair texto e tamanhos de fonte
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const pagina = await pdf.getPage(i);
+                    const conteudo = await pagina.getTextContent();
+                    
+                    conteudo.items.forEach(item => {
+                        const textoItem = item.str.trim();
+                        if (textoItem !== "") {
+                            // O transform[0] do pdf.js geralmente indica a escala/tamanho da fonte
+                            const tamanho = Math.round(item.transform[0]);
+                            tamanhosFonte[tamanho] = (tamanhosFonte[tamanho] || 0) + textoItem.length;
+                            todosItens.push({ texto: item.str, tamanho: tamanho });
+                        }
+                    });
+                }
+
+                // Descobre qual é a fonte principal (corpo do texto)
+                let fonteBase = 12; // Valor padrão de segurança
+                if (Object.keys(tamanhosFonte).length > 0) {
+                    fonteBase = parseInt(Object.keys(tamanhosFonte).reduce((a, b) => tamanhosFonte[a] > tamanhosFonte[b] ? a : b));
+                }
+
+                // Passo 2: Reconstrói o texto identificando os títulos
+                let textoParaCaixa = "";
+                palavras = [];
+                let blocoAtual = "";
+                let noTitulo = false;
+
+                todosItens.forEach(item => {
+                    const ehTitulo = item.tamanho > (fonteBase + 1.5);
+
+                    if (ehTitulo !== noTitulo) {
+                        if (blocoAtual.trim().length > 3) {
+                            if (noTitulo) {
+                                palavras.push('__PAUSA_TITULO__');
+                                textoParaCaixa += "\n\n=== " + blocoAtual.trim().toUpperCase() + " ===\n\n";
+                            } else {
+                                textoParaCaixa += blocoAtual.trim() + " ";
+                            }
+                            const palavrasDoBloco = blocoAtual.trim().split(/\s+/).filter(p => p !== '');
+                            palavras.push(...palavrasDoBloco);
+                        }
+                        blocoAtual = "";
+                        noTitulo = ehTitulo;
+                    }
+                    blocoAtual += item.texto + " ";
+                });
+
+                // Adiciona o último bloco pendente
+                if (blocoAtual.trim().length > 3) {
+                    if (noTitulo) {
+                        palavras.push('__PAUSA_TITULO__');
+                        textoParaCaixa += "\n\n=== " + blocoAtual.trim().toUpperCase() + " ===\n\n";
+                    } else {
+                        textoParaCaixa += blocoAtual.trim() + " ";
+                    }
+                    palavras.push(...blocoAtual.trim().split(/\s+/).filter(p => p !== ''));
+                }
+
+                textoEntrada.value = textoParaCaixa.trim();
+                indiceAtual = 0;
+                displayPalavra.textContent = "Pronto!";
+                textoEntrada.disabled = false;
+
+            } catch (erro) {
+                console.error("Erro ao processar PDF:", erro);
+                displayPalavra.textContent = "Erro!";
+                textoEntrada.value = "Falha ao extrair o PDF. Tente outro arquivo.";
+                textoEntrada.disabled = false;
+            }
+        });
+
         textoEntrada.addEventListener('input', () => {
             prepararTexto();
             indiceAtual = 0;
             displayPalavra.textContent = "Pronto?";
         });
 
+        // Eventos dos botões
         btnIniciar.addEventListener('click', iniciarLeitura);
         btnPausar.addEventListener('click', pausarLeitura);
         btnResetar.addEventListener('click', resetarLeitura);
+        btnLimpar.addEventListener('click', limparTudo);
 
+        // Clique no texto para selecionar de onde começar
+        textoEntrada.addEventListener('click', () => {
+            pausarLeitura();
+            prepararTexto();
+            if (palavras.length === 0) return;
+
+            const cursor = textoEntrada.selectionStart;
+            const texto = textoEntrada.value;
+            
+            let indexEncontrado = 0;
+            let match;
+            const regex = /\S+/g; 
+            
+            while ((match = regex.exec(texto)) !== null) {
+                const fimDaPalavra = match.index + match[0].length;
+                if (cursor <= fimDaPalavra) {
+                    indiceAtual = indexEncontrado;
+                    break;
+                }
+                indexEncontrado++;
+            }
+            
+            if (palavras[indiceAtual]) {
+                let palavraSelecionada = palavras[indiceAtual];
+                if (palavraSelecionada === '__PAUSA_TITULO__') {
+                    displayPalavra.textContent = "Título Selecionado";
+                } else {
+                    displayPalavra.textContent = palavraSelecionada;
+                }
+                displayPalavra.style.color = "#007bff"; 
+                guardarProgresso();
+            }
+        });
+
+        // Alternância de Tema
+        btnTema.addEventListener('click', () => {
+            document.body.classList.toggle('dark-mode');
+            const isDark = document.body.classList.contains('dark-mode');
+            btnTema.textContent = isDark ? '☀️ Claro' : '🌙 Escuro';
+            localStorage.setItem('rsvp_tema', isDark ? 'escuro' : 'claro');
+        });
+
+        // Inicialização (Load)
+        window.addEventListener('load', () => {
+            // Service Worker (PWA)
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('./sw.js')
+                    .then(reg => console.log('Service Worker registrado!'))
+                    .catch(err => console.log('Erro no Service Worker:', err));
+            }
+
+            // Restaura Tema
+            const temaSalvo = localStorage.getItem('rsvp_tema');
+            if (temaSalvo === 'escuro') {
+                document.body.classList.add('dark-mode');
+                btnTema.textContent = '☀️ Claro';
+            }
+
+            // Restaura Progresso
+            const textoSalvo = localStorage.getItem('rsvp_texto');
+            const indiceSalvo = localStorage.getItem('rsvp_indice');
+
+            if (textoSalvo && textoSalvo.trim() !== "") {
+                textoEntrada.value = textoSalvo;
+                prepararTexto();
+                indiceAtual = parseInt(indiceSalvo) || 0;
+                
+                if (indiceAtual < palavras.length) {
+                    displayPalavra.textContent = "Continuar a leitura?";
+                    displayPalavra.style.color = "#007bff";
+                }
+            }
+        });
     </script>
 </body>
 </html>
